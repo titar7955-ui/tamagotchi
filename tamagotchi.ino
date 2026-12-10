@@ -548,7 +548,6 @@ void loop() {
 
   if (!isAway && now - lastDecay >= 180000) {
     lastDecay = now;
-    hunger
     hunger = max(0, hunger - 2);
     love = max(0, love - 2);
     if (hunger == 0 || love == 0) {
