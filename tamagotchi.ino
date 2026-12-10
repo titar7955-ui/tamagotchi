@@ -26,6 +26,7 @@
 #define NOTE_SHOW_MS    4000
 #define NIGHT_CAT_MS    15000  // Анимация сна через 15 секунд бездействия
 #define AUTO_SLEEP_MS   45000
+#define IDLE_HEART_MS   5000   // Взлетающее сердечко каждые 5 секунд
 
 // Интервал падения показателей в реальном времени (4 часа = 14400 секунд)
 #define DECAY_INTERVAL_SEC 14400ULL
@@ -43,6 +44,7 @@ unsigned long animTimer = 0;
 unsigned long actionTimer = 0;
 unsigned long noteTimer = 0;
 unsigned long lastActivity = 0;
+unsigned long idleHeartTimer = 0;
 int frame = 0;
 
 String actionText = "";
@@ -152,7 +154,7 @@ const uint8_t PROGMEM rusFont5x7[][5] = {
   {0x00,0x7C,0x50,0x50,0x20}, // ь (60)
   {0x28,0x44,0x54,0x54,0x38}, // э (61)
   {0x7C,0x10,0x38,0x44,0x38}, // ю (62)
-  {0x48,0x54,0x34,0x14,0x7C}, // Я (63)
+  {0x48,0x54,0x34,0x14,0x7C}, // я (63)
   {0x7F,0x49,0x49,0x49,0x41}, // Ё (64)
   {0x38,0x55,0x54,0x55,0x18}  // ё (65)
 };
@@ -364,6 +366,16 @@ void drawScreen() {
     display.print("Z");
     display.setCursor(100, 16 - zShift);
     display.print("z");
+  } else if (!showHearts && !showKissHearts) {
+    // Раз в 5 секунд, пока котёнок не спит, справа взлетает сердечко
+    unsigned long heartElapsed = now - idleHeartTimer;
+    if (heartElapsed < 1800) {
+      int rise = (heartElapsed * 12) / 1800; // плавный подъём на 12 пикселей
+      int sway = ((heartElapsed / 450) % 2) * 2;
+      display.drawBitmap(85 + sway, 26 - rise, heart_bmp, 8, 8, SSD1306_WHITE);
+    } else if (heartElapsed >= IDLE_HEART_MS) {
+      idleHeartTimer = now;
+    }
   }
   if (showHearts) {
     int offset = (frame % 2) * 3;
@@ -434,6 +446,7 @@ void setup() {
   }
   while (digitalRead(BTN_NOTE) == LOW) delay(20);
   lastActivity = millis();
+  idleHeartTimer = millis();
   drawScreen();
 }
 
