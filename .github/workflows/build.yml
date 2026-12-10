@@ -5,15 +5,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: arduino/compile-sketches@v1
+      - uses: arduino/setup-arduino-cli@v2
+      - run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://github.io
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli lib install "Adafruit SSD1306" "Adafruit GFX Library" "Adafruit BusIO"
+          mkdir -p build_out
+          arduino-cli compile --fqbn esp32:esp32:esp32s3:PSRAM=disabled --output-dir build_out tamagotchi.ino
+      - uses: actions/upload-artifact@v4
         with:
-          sketch-paths: tamagotchi.ino
-          fqbn: esp32:esp32:esp32s3:PSRAM=disabled
-          platforms: |
-            - name: esp32:esp32
-              source-url: https://github.io
-          libraries: |
-            - Adafruit SSD1306
-            - Adafruit GFX Library
-            - Adafruit BusIO
-          enable-artifacts: true
+          name: firmware-esp32s3
+          path: build_out/*.bin
