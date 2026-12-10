@@ -56,10 +56,10 @@ const char* loveNotes[] = {
   "Я скучаю по тебе",
   "Ты моя радость :*",
   "Ты самая красивая",
-  "Обнимаю, крепко-крепко",
+  "Обнимаю,\nкрепко-крепко",
   "Думаю о тебе <3",
   "Ты моё счастье!",
-  "Очень люблю тебя!",
+  "Очень люблю тебя ^^",
   "Целую твой нос :*"
 };
 const int notesCount = 9;
@@ -152,7 +152,7 @@ const uint8_t PROGMEM rusFont5x7[][5] = {
   {0x00,0x7C,0x50,0x50,0x20}, // ь (60)
   {0x28,0x44,0x54,0x54,0x38}, // э (61)
   {0x7C,0x10,0x38,0x44,0x38}, // ю (62)
-  {0x48,0x54,0x34,0x14,0x7C}, // я (63)
+  {0x48,0x54,0x34,0x14,0x7C}, // Я (63)
   {0x7F,0x49,0x49,0x49,0x41}, // Ё (64)
   {0x38,0x55,0x54,0x55,0x18}  // ё (65)
 };
@@ -311,9 +311,19 @@ void drawScreen() {
   if (showNote) {
     display.drawRoundRect(2, 2, 124, 60, 6, SSD1306_WHITE);
     display.drawBitmap(60, 8, heart_bmp, 8, 8, SSD1306_WHITE);
-    const char* note = loveNotes[currentNote];
-    int textX = max(1, (SCREEN_WIDTH - utf8Length(note) * 6) / 2);
-    printRus(textX, 28, note);
+    String noteStr = String(loveNotes[currentNote]);
+    int nlIdx = noteStr.indexOf('\n');
+    if (nlIdx != -1) {
+      String line1 = noteStr.substring(0, nlIdx);
+      String line2 = noteStr.substring(nlIdx + 1);
+      int x1 = max(4, (SCREEN_WIDTH - utf8Length(line1.c_str()) * 6) / 2);
+      int x2 = max(4, (SCREEN_WIDTH - utf8Length(line2.c_str()) * 6) / 2);
+      printRus(x1, 24, line1.c_str());
+      printRus(x2, 36, line2.c_str());
+    } else {
+      int textX = max(4, (SCREEN_WIDTH - utf8Length(noteStr.c_str()) * 6) / 2);
+      printRus(textX, 28, noteStr.c_str());
+    }
     display.display();
     return;
   }
@@ -468,7 +478,7 @@ void loop() {
         hunger = 70;
         love = 70;
         lastDecay = millis();
-        actionText = "Я люблю тебя <3";
+        actionText = "Я тебя люблю <3";
         actionTimer = millis();
         saveState();
         drawScreen();
