@@ -25,11 +25,12 @@
 #define LONG_PRESS_MS   1500
 #define NOTE_SHOW_MS    4000
 #define NIGHT_CAT_MS    15000  // Анимация сна через 15 секунд бездействия
-#define AUTO_SLEEP_MS   45000
+#define AUTO_SLEEP_MS   30000  // Автосон через 30 секунд (ровно 15 секунд анимации zZz)
 #define IDLE_HEART_MS   5000   // Взлетающее сердечко каждые 5 секунд
 
-// Интервал падения показателей в реальном времени (4 часа = 14400 секунд)
-#define DECAY_INTERVAL_SEC 14400ULL
+// Фоновый тик раз в 1 час (3600 сек), списание 2% каждые 4 часа суммарного сна (14400 сек)
+#define WAKE_TICK_SEC      3600ULL
+#define DECAY_PERIOD_SEC   14400UL
 #define DECAY_AMOUNT       2
 
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
@@ -252,7 +253,7 @@ void startDeepSleepPins(bool enableTimer) {
   rtc_gpio_pulldown_dis(GPIO_NUM_0);
   esp_sleep_enable_ext1_wakeup(1ULL << GPIO_NUM_0, (esp_sleep_ext1_wakeup_mode_t)0);
   if (enableTimer && !isAway) {
-    esp_sleep_enable_timer_wakeup(DECAY_INTERVAL_SEC * 1000000ULL);
+    esp_sleep_enable_timer_wakeup(WAKE_TICK_SEC * 1000000ULL);
   }
   esp_deep_sleep_start();
 }
@@ -271,10 +272,10 @@ void enterDeepSleep(bool autoSleep) {
   prefs.end();
   display.clearDisplay();
   display.drawBitmap(60, 16, heart_bmp, 8, 8, SSD1306_WHITE);
-  if (autoSleep) printRus(22, 34, "Я спать... Zzz");
+  if (autoSleep) printRus(55, 34, "Zzz");
   display.display();
   soundPowerOff();
-  delay(350);
+  delay(700);
   goSleepHardware(autoSleep);
 }
 void drawBigHeart(int scale) {
@@ -410,15 +411,21 @@ void setup() {
   love = prefs.getInt("love", 85);
   isAway = prefs.getBool("away", false);
 
-  // Тихое фоновое пробуждение по таймеру (без включения экрана)
+  // Тихое фоновое пробуждение по таймеру каждый 1 час (без включения экрана)
   if (wakeupCause == ESP_SLEEP_WAKEUP_TIMER) {
     if (!isAway) {
-      hunger = max(0, hunger - DECAY_AMOUNT);
-      love = max(0, love - DECAY_AMOUNT);
-      if (hunger == 0 || love == 0) {
-        isAway = true;
+      uint32_t sleepAccum = prefs.getULong("sleepAccum", 0) + (uint32_t)WAKE_TICK_SEC;
+      if (sleepAccum >= DECAY_PERIOD_SEC) {
+        int steps = sleepAccum / DECAY_PERIOD_SEC;
+        sleepAccum = sleepAccum % DECAY_PERIOD_SEC;
+        hunger = max(0, hunger - DECAY_AMOUNT * steps);
+        love = max(0, love - DECAY_AMOUNT * steps);
+        if (hunger == 0 || love == 0) {
+          isAway = true;
+        }
+        saveState();
       }
-      saveState();
+      prefs.putULong("sleepAccum", sleepAccum);
     }
     prefs.end();
     startDeepSleepPins(true);
@@ -491,6 +498,7 @@ void loop() {
         hunger = 70;
         love = 70;
         lastDecay = millis();
+        prefs.putULong("sleepAccum", 0);
         actionText = "Я тебя люблю <3";
         actionTimer = millis();
         saveState();
