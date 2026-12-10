@@ -27,6 +27,10 @@
 #define NIGHT_CAT_MS    15000  // Анимация сна через 15 секунд бездействия
 #define AUTO_SLEEP_MS   45000
 
+// Интервал падения показателей в реальном времени (4 часа = 14400 секунд)
+#define DECAY_INTERVAL_SEC 14400ULL
+#define DECAY_AMOUNT       2
+
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
 Preferences prefs;
 
@@ -52,7 +56,7 @@ const char* loveNotes[] = {
   "Я скучаю по тебе",
   "Ты моя радость :*",
   "Ты самая красивая",
-  "Обнимаю,\nкрепко-крепко",
+  "Обнимаю, крепко-крепко",
   "Думаю о тебе <3",
   "Ты моё счастье!",
   "Очень люблю тебя!",
@@ -84,7 +88,6 @@ const unsigned char PROGMEM big_heart_bmp[] = {
   0x3f, 0xfc, 0x1f, 0xf8, 0x0f, 0xf0, 0x07, 0xe0,
   0x03, 0xc0, 0x01, 0x80, 0x00, 0x00, 0x00, 0x00
 };
-
 const uint8_t PROGMEM rusFont5x7[][5] = {
   {0x7E,0x11,0x11,0x11,0x7E}, // А (0)
   {0x7F,0x49,0x49,0x49,0x33}, // Б (1)
@@ -240,18 +243,26 @@ void saveState() {
   prefs.putBool("away", isAway);
 }
 
-void goSleepHardware() {
-  disableAmp();
-  display.clearDisplay();
-  display.display();
-  display.ssd1306_command(SSD1306_DISPLAYOFF);
+void startDeepSleepPins(bool enableTimer) {
   while (digitalRead(BTN_NOTE) == LOW) delay(20);
   delay(80);
   rtc_gpio_pullup_en(GPIO_NUM_0);
   rtc_gpio_pulldown_dis(GPIO_NUM_0);
   esp_sleep_enable_ext1_wakeup(1ULL << GPIO_NUM_0, (esp_sleep_ext1_wakeup_mode_t)0);
+  if (enableTimer && !isAway) {
+    esp_sleep_enable_timer_wakeup(DECAY_INTERVAL_SEC * 1000000ULL);
+  }
   esp_deep_sleep_start();
 }
+
+void goSleepHardware(bool enableTimer) {
+  disableAmp();
+  display.clearDisplay();
+  display.display();
+  display.ssd1306_command(SSD1306_DISPLAYOFF);
+  startDeepSleepPins(enableTimer);
+}
+
 void enterDeepSleep(bool autoSleep) {
   saveState();
   prefs.putBool("manualOff", !autoSleep);
@@ -262,9 +273,8 @@ void enterDeepSleep(bool autoSleep) {
   display.display();
   soundPowerOff();
   delay(350);
-  goSleepHardware();
+  goSleepHardware(autoSleep);
 }
-
 void drawBigHeart(int scale) {
   display.clearDisplay();
   int size = 16 * scale;
@@ -302,24 +312,8 @@ void drawScreen() {
     display.drawRoundRect(2, 2, 124, 60, 6, SSD1306_WHITE);
     display.drawBitmap(60, 8, heart_bmp, 8, 8, SSD1306_WHITE);
     const char* note = loveNotes[currentNote];
-    const char* newline = strchr(note, '\n');
-
-    if (newline != NULL) {
-      char line1[32];
-      int len1 = newline - note;
-      strncpy(line1, note, len1);
-      line1[len1] = '\0';
-
-      const char* line2 = newline + 1;
-      int x1 = max(6, (SCREEN_WIDTH - utf8Length(line1) * 6) / 2);
-      int x2 = max(6, (SCREEN_WIDTH - utf8Length(line2) * 6) / 2);
-      printRus(x1, 24, line1);
-      printRus(x2, 36, line2);
-    } else {
-      int textX = max(6, (SCREEN_WIDTH - utf8Length(note) * 6) / 2);
-      printRus(textX, 28, note);
-    }
-
+    int textX = max(1, (SCREEN_WIDTH - utf8Length(note) * 6) / 2);
+    printRus(textX, 28, note);
     display.display();
     return;
   }
@@ -338,15 +332,12 @@ void drawScreen() {
     return;
   }
 
-  unsigned long idleTime = now - lastActivity;
   bool isNightSleep = (!showKissHearts && actionText.length() == 0 &&
                        love >= 85 && hunger >= 85 &&
-                       (idleTime >= NIGHT_CAT_MS));
-
+                       (now - lastActivity >= NIGHT_CAT_MS));
   int catX = 48;
   int catY = isNightSleep ? 20 : (18 + (frame % 2));
   const unsigned char* sprite = (isNightSleep || showKissHearts || frame == 3) ? cat_idle2 : cat_idle1;
-
   for (int y = 0; y < 16; y++) {
     for (int x = 0; x < 16; x++) {
       uint8_t byteVal = pgm_read_byte(&sprite[y * 2 + (x / 8)]);
@@ -355,7 +346,6 @@ void drawScreen() {
       }
     }
   }
-
   if (isNightSleep) {
     int zShift = (frame % 2) * 2;
     display.setCursor(84, 28 - zShift);
@@ -364,26 +354,12 @@ void drawScreen() {
     display.print("Z");
     display.setCursor(100, 16 - zShift);
     display.print("z");
-  } else if (!showHearts && !showKissHearts && actionText.length() == 0) {
-    // Плавное всплытие одного сердечка вверх на 5-й и 10-й секундах до сна (длится 1.2 сек)
-    unsigned long heartElapsed = 0;
-    if (idleTime >= 4500 && idleTime < 5700) {
-      heartElapsed = idleTime - 4500;
-    } else if (idleTime >= 9500 && idleTime < 10700) {
-      heartElapsed = idleTime - 9500;
-    }
-    if (heartElapsed > 0) {
-      int rise = (heartElapsed * 10) / 1200; // Поднимается вверх на 10 пикселей
-      display.drawBitmap(84, 26 - rise, heart_bmp, 8, 8, SSD1306_WHITE);
-    }
   }
-
   if (showHearts) {
     int offset = (frame % 2) * 3;
     display.drawBitmap(28, 24 - offset, heart_bmp, 8, 8, SSD1306_WHITE);
     display.drawBitmap(90, 20 + offset, heart_bmp, 8, 8, SSD1306_WHITE);
   }
-
   if (showKissHearts) {
     int offset = (frame % 2) * 3;
     display.drawBitmap(20, 26 - offset, heart_bmp, 8, 8, SSD1306_WHITE);
@@ -391,13 +367,11 @@ void drawScreen() {
     display.drawBitmap(86, 15 - offset, heart_bmp, 8, 8, SSD1306_WHITE);
     display.drawBitmap(100, 26 + offset, heart_bmp, 8, 8, SSD1306_WHITE);
   }
-
   if (actionText.length() > 0) {
     const char* act = actionText.c_str();
     int actX = max(0, (SCREEN_WIDTH - utf8Length(act) * 6) / 2);
     printRus(actX, 55, act);
   }
-
   display.display();
 }
 
@@ -406,6 +380,27 @@ void setup() {
   pinMode(BTN_FEED, INPUT_PULLUP);
   pinMode(BTN_LOVE, INPUT_PULLUP);
   pinMode(BTN_NOTE, INPUT_PULLUP);
+
+  esp_sleep_wakeup_cause_t wakeupCause = esp_sleep_get_wakeup_cause();
+
+  prefs.begin("lovepet", false);
+  hunger = prefs.getInt("hunger", 85);
+  love = prefs.getInt("love", 85);
+  isAway = prefs.getBool("away", false);
+
+  // Тихое фоновое пробуждение по таймеру (без включения экрана)
+  if (wakeupCause == ESP_SLEEP_WAKEUP_TIMER) {
+    if (!isAway) {
+      hunger = max(0, hunger - DECAY_AMOUNT);
+      love = max(0, love - DECAY_AMOUNT);
+      if (hunger == 0 || love == 0) {
+        isAway = true;
+      }
+      saveState();
+    }
+    prefs.end();
+    startDeepSleepPins(true);
+  }
 
   Wire.begin(OLED_SDA, OLED_SCL);
   Wire.setClock(100000);
@@ -417,13 +412,8 @@ void setup() {
   display.display();
   display.setTextColor(SSD1306_WHITE);
 
-  bool wokeByBoot = (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1);
+  bool wokeByBoot = (wakeupCause == ESP_SLEEP_WAKEUP_EXT1);
   bool wokeByReset = (esp_reset_reason() == ESP_RST_EXT);
-
-  prefs.begin("lovepet", false);
-  hunger = prefs.getInt("hunger", 85);
-  love = prefs.getInt("love", 85);
-  isAway = prefs.getBool("away", false);
   bool wasManualOff = prefs.getBool("manualOff", false);
   prefs.putBool("manualOff", false);
   randomSeed((uint32_t)esp_random());
@@ -432,9 +422,7 @@ void setup() {
   if ((wokeByBoot && wasManualOff) || wokeByReset) {
     showSplashScreen();
   }
-
   while (digitalRead(BTN_NOTE) == LOW) delay(20);
-
   lastActivity = millis();
   drawScreen();
 }
@@ -448,21 +436,17 @@ void closeNoteAndRefresh() {
 
 void loop() {
   unsigned long now = millis();
-
   if (now - lastActivity >= AUTO_SLEEP_MS) {
     enterDeepSleep(true);
   }
-
   if (showNote && (now - noteTimer >= NOTE_SHOW_MS)) {
     closeNoteAndRefresh();
   }
-
   if (actionText.length() > 0 && now - actionTimer > 1600) {
     actionText = "";
     showHearts = false;
     showKissHearts = false;
   }
-
   if (digitalRead(BTN_NOTE) == LOW) {
     unsigned long pressStart = millis();
     bool longPressed = false;
@@ -474,7 +458,6 @@ void loop() {
       delay(20);
     }
     lastActivity = millis();
-
     if (longPressed) {
       enterDeepSleep(false);
     } else if (millis() - pressStart > 40) {
@@ -513,7 +496,6 @@ void loop() {
       feedPressed = (digitalRead(BTN_FEED) == LOW);
       lovePressed = (digitalRead(BTN_LOVE) == LOW);
       lastActivity = millis();
-
       if (feedPressed && lovePressed) {
         hunger = 100;
         love = 100;
@@ -540,12 +522,10 @@ void loop() {
         drawScreen();
         soundLove();
       }
-
       while (digitalRead(BTN_FEED) == LOW || digitalRead(BTN_LOVE) == LOW) delay(20);
       delay(80);
     }
   }
-
   if (!isAway && now - lastDecay >= 180000) {
     lastDecay = now;
     hunger = max(0, hunger - 2);
@@ -557,17 +537,9 @@ void loop() {
     }
     saveState();
   }
-
-  // Плавная перерисовка во время всплытия сердечка (каждые 80 мс) и обычная (каждые 450 мс)
-  unsigned long idleNow = now - lastActivity;
-  bool heartRising = ((idleNow >= 4500 && idleNow < 5700) || (idleNow >= 9500 && idleNow < 10700));
-  unsigned long interval = heartRising ? 80 : 450;
-
-  if (now - animTimer >= interval) {
+  if (now - animTimer >= 450) {
     animTimer = now;
-    if (!heartRising) {
-      frame = (frame + 1) % 4;
-    }
+    frame = (frame + 1) % 4;
     drawScreen();
   }
 }
