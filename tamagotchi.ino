@@ -24,8 +24,8 @@
 // Таймеры режимов (в миллисекундах)
 #define LONG_PRESS_MS   1500
 #define NOTE_SHOW_MS    4000
-#define NIGHT_CAT_MS    15000  // Анимация лёгкой дрёмы через 15 секунд бездействия
-#define AUTO_SLEEP_MS   30000  // Автосон с анимацией сворачивания через 30 секунд
+#define NIGHT_CAT_MS    20000  // Анимация лёгкой дрёмы через 20 секунд бодрствования (+5 сек)
+#define AUTO_SLEEP_MS   25000  // Автосон через 25 секунд (анимация дрёмы сокращена на 10 сек)
 #define IDLE_HEART_MS   5000   // Взлетающее сердечко каждые 5 секунд
 #define COMBO_WINDOW_MS 180    // Окно времени (мс) для одновременного нажатия двух кнопок
 #define SPLASH_SHOW_MS  3200   // Оптимальное время (3.2 сек), чтобы спокойно прочесть приветствие
@@ -63,9 +63,9 @@ const char* loveNotes[] = {
   "Ты самая красивая",
   "Обнимаю,\nкрепко-крепко",
   "Думаю о тебе <3",
-  "Ты моё счастье ^^",
+  "Ты моё счастье! ^^",
   "Безумно люблю тебя",
-  "Целую твой нос =*",
+  "Целую твой\nпрекрасный нос =*",
   "Моя прекрасная\nЛёличка"
 };
 const int notesCount = 10;
@@ -360,22 +360,23 @@ void enterDeepSleep(bool autoSleep) {
       delay(300);
     }
   } else {
-    // Экран ручного выключения через BOOT
+    // Экран ручного выключения через BOOT (с переносом строки)
     display.clearDisplay();
-    display.drawBitmap(60, 14, heart_bmp, 8, 8, SSD1306_WHITE);
-    printRusCentered(34, "Я тебя люблю =*");
+    display.drawBitmap(60, 10, heart_bmp, 8, 8, SSD1306_WHITE);
+    printRusCentered(28, "Я тебя очень");
+    printRusCentered(40, "сильно люблю =*");
     display.display();
     soundPowerOff();
-    delay(1100);
+    delay(1300);
   }
 
   goSleepHardware(autoSleep);
 }
 
-// Единый экран включения с уменьшенным сердечком и надписью (3.2 сек, чтобы удобно прочесть)
+// Единый экран включения с уменьшенным сердечком и надписью (3.2 сек)
 void showSplashScreen() {
   display.clearDisplay();
-  drawScaledHeart(2, 3); // Сердечко 32x32 сверху по центру
+  drawScaledHeart(2, 3);
   printRusCentered(39, "Частичка моей");
   printRusCentered(51, "души с тобой");
   display.display();
@@ -594,7 +595,6 @@ void loop() {
     bool feedPressed = (digitalRead(BTN_FEED) == LOW);
     bool lovePressed = (digitalRead(BTN_LOVE) == LOW);
     if (feedPressed || lovePressed) {
-      // Увеличенное окно (180 мс) для удобного нажатия обеих кнопок сразу
       unsigned long comboStart = millis();
       while (millis() - comboStart < COMBO_WINDOW_MS) {
         if (digitalRead(BTN_FEED) == LOW) feedPressed = true;
