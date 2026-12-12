@@ -24,14 +24,14 @@
 // Таймеры режимов (в миллисекундах)
 #define LONG_PRESS_MS   1500
 #define NOTE_SHOW_MS    4000
-#define NIGHT_CAT_MS    20000  // Анимация лёгкой дрёмы через 20 секунд бодрствования (+5 сек)
-#define AUTO_SLEEP_MS   25000  // Автосон через 25 секунд (анимация дрёмы сокращена на 10 сек)
+#define NIGHT_CAT_MS    20000  // Анимация лёгкой дрёмы через 20 секунд бодрствования
+#define AUTO_SLEEP_MS   25000  // Автосон через 25 секунд
 #define IDLE_HEART_MS   5000   // Взлетающее сердечко каждые 5 секунд
 #define COMBO_WINDOW_MS 180    // Окно времени (мс) для одновременного нажатия двух кнопок
 #define SPLASH_SHOW_MS  3200   // Оптимальное время (3.2 сек), чтобы спокойно прочесть приветствие
 
-// Фоновый тик раз в 1 час (3600 сек), списание 2% каждые 4 часа суммарного сна (14400 сек)
-#define WAKE_TICK_SEC      3600ULL
+// Фоновый тик раз в 15 минут (900 сек), списание 2% каждые 4 часа суммарного сна (14400 сек)
+#define WAKE_TICK_SEC      900ULL
 #define DECAY_PERIOD_SEC   14400UL
 #define DECAY_AMOUNT       2
 
@@ -469,6 +469,7 @@ void drawScreen() {
 }
 
 void setup() {
+  rtc_gpio_deinit(GPIO_NUM_0); // Снимаем RTC-удержание с кнопки BOOT после пробуждения
   disableAmp();
   pinMode(BTN_FEED, INPUT_PULLUP);
   pinMode(BTN_LOVE, INPUT_PULLUP);
@@ -525,6 +526,7 @@ void setup() {
   while (digitalRead(BTN_NOTE) == LOW) delay(20);
   lastActivity = millis();
   idleHeartTimer = millis();
+  lastDecay = millis(); // Инициализация таймера списания при старте
   drawScreen();
 }
 
@@ -635,10 +637,11 @@ void loop() {
     }
   }
 
-  if (!isAway && now - lastDecay >= 180000) {
+  // Единый 4-часовой период списания, синхронный с режимом сна
+  if (!isAway && now - lastDecay >= (DECAY_PERIOD_SEC * 1000UL)) {
     lastDecay = now;
-    hunger = max(0, hunger - 2);
-    love = max(0, love - 2);
+    hunger = max(0, hunger - DECAY_AMOUNT);
+    love = max(0, love - DECAY_AMOUNT);
     if (hunger == 0 || love == 0) {
       isAway = true;
       drawScreen();
