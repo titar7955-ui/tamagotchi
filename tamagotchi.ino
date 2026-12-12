@@ -24,9 +24,11 @@
 // Таймеры режимов (в миллисекундах)
 #define LONG_PRESS_MS   1500
 #define NOTE_SHOW_MS    4000
-#define NIGHT_CAT_MS    15000  // Анимация сна через 15 секунд бездействия
-#define AUTO_SLEEP_MS   30000  // Автосон через 30 секунд (ровно 15 секунд анимации zZz)
+#define NIGHT_CAT_MS    15000  // Анимация лёгкой дрёмы через 15 секунд бездействия
+#define AUTO_SLEEP_MS   30000  // Автосон с анимацией сворачивания через 30 секунд
 #define IDLE_HEART_MS   5000   // Взлетающее сердечко каждые 5 секунд
+#define COMBO_WINDOW_MS 180    // Окно времени (мс) для одновременного нажатия двух кнопок
+#define SPLASH_SHOW_MS  3200   // Оптимальное время (3.2 сек), чтобы спокойно прочесть приветствие
 
 // Фоновый тик раз в 1 час (3600 сек), списание 2% каждые 4 часа суммарного сна (14400 сек)
 #define WAKE_TICK_SEC      3600ULL
@@ -57,16 +59,18 @@ int currentNote = 0;
 const char* loveNotes[] = {
   "Я тебя люблю! <3",
   "Я скучаю по тебе",
-  "Ты моя радость :*",
+  "Ты моя радость =*",
   "Ты самая красивая",
   "Обнимаю,\nкрепко-крепко",
   "Думаю о тебе <3",
-  "Ты моё счастье!",
-  "Очень люблю тебя ^^",
-  "Целую твой нос :*"
+  "Ты моё счастье ^^",
+  "Безумно люблю тебя",
+  "Целую твой нос =*",
+  "Моя прекрасная\nЛёличка"
 };
-const int notesCount = 9;
+const int notesCount = 10;
 
+// Спрайт 1: бодрствующий котёнок
 const unsigned char PROGMEM cat_idle1[] = {
   0x20, 0x04, 0x50, 0x0a, 0x88, 0x11, 0x8f, 0xf1,
   0x80, 0x01, 0x80, 0x01, 0x98, 0x19, 0x98, 0x19,
@@ -74,11 +78,36 @@ const unsigned char PROGMEM cat_idle1[] = {
   0x18, 0x18, 0x24, 0x24, 0x24, 0x24, 0x18, 0x18
 };
 
+// Спрайт 2: котёнок с закрытыми глазками
 const unsigned char PROGMEM cat_idle2[] = {
   0x20, 0x04, 0x50, 0x0a, 0x88, 0x11, 0x8f, 0xf1,
   0x80, 0x01, 0x80, 0x01, 0x80, 0x01, 0x9c, 0x39,
   0x80, 0x01, 0x81, 0x81, 0x42, 0x42, 0x3c, 0x3c,
   0x18, 0x18, 0x24, 0x24, 0x24, 0x24, 0x18, 0x18
+};
+
+// Фаза сворачивания 1: присел, опустил голову
+const unsigned char PROGMEM cat_curl1[] = {
+  0x00, 0x00, 0x00, 0x00, 0x20, 0x04, 0x50, 0x0a,
+  0x88, 0x11, 0x8f, 0xf1, 0x80, 0x01, 0x9c, 0x39,
+  0x80, 0x01, 0x42, 0x42, 0x3c, 0x3c, 0x3c, 0x3c,
+  0x42, 0x42, 0x7e, 0x7e, 0x00, 0x00, 0x00, 0x00
+};
+
+// Фаза сворачивания 2: полуклубочек (укладывается на бок)
+const unsigned char PROGMEM cat_curl2[] = {
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x20,
+  0x14, 0x50, 0x22, 0x88, 0x23, 0xf8, 0x40, 0x04,
+  0x4c, 0x64, 0x40, 0x04, 0x40, 0x14, 0x20, 0x28,
+  0x1f, 0xf0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+
+// Фаза сворачивания 3: полный клубочек с хвостиком
+const unsigned char PROGMEM cat_sleep[] = {
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  0x00, 0x00, 0x06, 0x18, 0x09, 0x24, 0x10, 0xc2,
+  0x20, 0x01, 0x46, 0x31, 0x40, 0x01, 0x40, 0x09,
+  0x20, 0x12, 0x1f, 0xfc, 0x00, 0x00, 0x00, 0x00
 };
 
 const unsigned char PROGMEM heart_bmp[] = {
@@ -240,6 +269,35 @@ void printRus(int x, int y, const char* str) {
   }
 }
 
+void printRusCentered(int y, const char* str) {
+  int x = max(0, (SCREEN_WIDTH - utf8Length(str) * 6) / 2);
+  printRus(x, y, str);
+}
+
+void drawSprite16x16(const unsigned char* sprite, int posX, int posY) {
+  for (int y = 0; y < 16; y++) {
+    for (int x = 0; x < 16; x++) {
+      uint8_t byteVal = pgm_read_byte(&sprite[y * 2 + (x / 8)]);
+      if (byteVal & (0x80 >> (x % 8))) {
+        display.fillRect(posX + x * 2, posY + y * 2, 2, 2, SSD1306_WHITE);
+      }
+    }
+  }
+}
+
+void drawScaledHeart(int scale, int startY) {
+  int size = 16 * scale;
+  int startX = (SCREEN_WIDTH - size) / 2;
+  for (int y = 0; y < 16; y++) {
+    for (int x = 0; x < 16; x++) {
+      uint8_t byteVal = pgm_read_byte(&big_heart_bmp[y * 2 + (x / 8)]);
+      if (byteVal & (0x80 >> (x % 8))) {
+        display.fillRect(startX + x * scale, startY + y * scale, scale, scale, SSD1306_WHITE);
+      }
+    }
+  }
+}
+
 void saveState() {
   prefs.putInt("hunger", hunger);
   prefs.putInt("love", love);
@@ -270,42 +328,64 @@ void enterDeepSleep(bool autoSleep) {
   saveState();
   prefs.putBool("manualOff", !autoSleep);
   prefs.end();
-  display.clearDisplay();
-  display.drawBitmap(60, 16, heart_bmp, 8, 8, SSD1306_WHITE);
-  if (autoSleep) printRus(55, 34, "Zzz");
-  display.display();
-  soundPowerOff();
-  delay(700);
+
+  if (autoSleep) {
+    // 1. Анимация сворачивания котёнка в клубок (3 шага)
+    const unsigned char* curlFrames[] = { cat_idle2, cat_curl1, cat_curl2 };
+    for (int i = 0; i < 3; i++) {
+      display.clearDisplay();
+      drawSprite16x16(curlFrames[i], 48, 12 + i * 2);
+      printRusCentered(48, "Спокойного сна =*");
+      display.display();
+      delay(320);
+    }
+
+    // 2. Котёнок полностью свернулся, играет тихая колыбельная и плавают буковки zZz
+    soundPowerOff();
+    for (int step = 0; step < 6; step++) {
+      display.clearDisplay();
+      drawSprite16x16(cat_sleep, 44, 14);
+
+      int zShift = (step % 2) * 2;
+      display.setTextSize(1);
+      display.setCursor(78, 24 - zShift);
+      display.print("z");
+      display.setCursor(86, 18 + zShift);
+      display.print("Z");
+      display.setCursor(94, 12 - zShift);
+      display.print("z");
+
+      printRusCentered(48, "Спокойного сна =*");
+      display.display();
+      delay(300);
+    }
+  } else {
+    // Экран ручного выключения через BOOT
+    display.clearDisplay();
+    display.drawBitmap(60, 14, heart_bmp, 8, 8, SSD1306_WHITE);
+    printRusCentered(34, "Я тебя люблю =*");
+    display.display();
+    soundPowerOff();
+    delay(1100);
+  }
+
   goSleepHardware(autoSleep);
 }
-void drawBigHeart(int scale) {
-  display.clearDisplay();
-  int size = 16 * scale;
-  int startX = (SCREEN_WIDTH - size) / 2;
-  int startY = (SCREEN_HEIGHT - size) / 2;
-  for (int y = 0; y < 16; y++) {
-    for (int x = 0; x < 16; x++) {
-      uint8_t byteVal = pgm_read_byte(&big_heart_bmp[y * 2 + (x / 8)]);
-      if (byteVal & (0x80 >> (x % 8))) {
-        display.fillRect(startX + x * scale, startY + y * scale, scale, scale, SSD1306_WHITE);
-      }
-    }
-  }
-  display.display();
-}
 
+// Единый экран включения с уменьшенным сердечком и надписью (3.2 сек, чтобы удобно прочесть)
 void showSplashScreen() {
-  drawBigHeart(2);
-  soundStart();
-  delay(40);
-  drawBigHeart(3);
-  delay(250);
-  drawBigHeart(2);
-  delay(250);
-  drawBigHeart(3);
-  delay(250);
-}
+  display.clearDisplay();
+  drawScaledHeart(2, 3); // Сердечко 32x32 сверху по центру
+  printRusCentered(39, "Частичка моей");
+  printRusCentered(51, "души с тобой");
+  display.display();
 
+  unsigned long splashStart = millis();
+  soundStart();
+  while (millis() - splashStart < SPLASH_SHOW_MS) {
+    delay(20);
+  }
+}
 void drawScreen() {
   unsigned long now = millis();
   display.clearDisplay();
@@ -319,13 +399,10 @@ void drawScreen() {
     if (nlIdx != -1) {
       String line1 = noteStr.substring(0, nlIdx);
       String line2 = noteStr.substring(nlIdx + 1);
-      int x1 = max(4, (SCREEN_WIDTH - utf8Length(line1.c_str()) * 6) / 2);
-      int x2 = max(4, (SCREEN_WIDTH - utf8Length(line2.c_str()) * 6) / 2);
-      printRus(x1, 24, line1.c_str());
-      printRus(x2, 36, line2.c_str());
+      printRusCentered(24, line1.c_str());
+      printRusCentered(36, line2.c_str());
     } else {
-      int textX = max(4, (SCREEN_WIDTH - utf8Length(noteStr.c_str()) * 6) / 2);
-      printRus(textX, 28, noteStr.c_str());
+      printRusCentered(28, noteStr.c_str());
     }
     display.display();
     return;
@@ -338,9 +415,9 @@ void drawScreen() {
   display.drawLine(0, 10, 128, 10, SSD1306_WHITE);
 
   if (isAway) {
-    printRus(14, 22, "Котик обиделся :(");
-    printRus(10, 36, "Нажми [BOOT] чтобы");
-    printRus(24, 46, "обнять его <3");
+    printRusCentered(22, "Котик обиделся :(");
+    printRusCentered(36, "Нажми [BOOT] чтобы");
+    printRusCentered(46, "обнять его <3");
     display.display();
     return;
   }
@@ -351,14 +428,8 @@ void drawScreen() {
   int catX = 48;
   int catY = isNightSleep ? 20 : (18 + (frame % 2));
   const unsigned char* sprite = (isNightSleep || showKissHearts || frame == 3) ? cat_idle2 : cat_idle1;
-  for (int y = 0; y < 16; y++) {
-    for (int x = 0; x < 16; x++) {
-      uint8_t byteVal = pgm_read_byte(&sprite[y * 2 + (x / 8)]);
-      if (byteVal & (0x80 >> (x % 8))) {
-        display.fillRect(catX + x * 2, catY + y * 2, 2, 2, SSD1306_WHITE);
-      }
-    }
-  }
+  drawSprite16x16(sprite, catX, catY);
+
   if (isNightSleep) {
     int zShift = (frame % 2) * 2;
     display.setCursor(84, 28 - zShift);
@@ -368,16 +439,16 @@ void drawScreen() {
     display.setCursor(100, 16 - zShift);
     display.print("z");
   } else if (!showHearts && !showKissHearts) {
-    // Раз в 5 секунд, пока котёнок не спит, справа взлетает сердечко
     unsigned long heartElapsed = now - idleHeartTimer;
     if (heartElapsed < 1800) {
-      int rise = (heartElapsed * 12) / 1800; // плавный подъём на 12 пикселей
+      int rise = (heartElapsed * 12) / 1800;
       int sway = ((heartElapsed / 450) % 2) * 2;
       display.drawBitmap(85 + sway, 26 - rise, heart_bmp, 8, 8, SSD1306_WHITE);
     } else if (heartElapsed >= IDLE_HEART_MS) {
       idleHeartTimer = now;
     }
   }
+
   if (showHearts) {
     int offset = (frame % 2) * 3;
     display.drawBitmap(28, 24 - offset, heart_bmp, 8, 8, SSD1306_WHITE);
@@ -391,9 +462,7 @@ void drawScreen() {
     display.drawBitmap(100, 26 + offset, heart_bmp, 8, 8, SSD1306_WHITE);
   }
   if (actionText.length() > 0) {
-    const char* act = actionText.c_str();
-    int actX = max(0, (SCREEN_WIDTH - utf8Length(act) * 6) / 2);
-    printRus(actX, 55, act);
+    printRusCentered(55, actionText.c_str());
   }
   display.display();
 }
@@ -447,10 +516,11 @@ void setup() {
   prefs.putBool("manualOff", false);
   randomSeed((uint32_t)esp_random());
 
-  // Сердечко только после ручного выключения через BOOT или после RST
+  // Экран с сердечком и текстом при включении после ручного выключения через BOOT или RST
   if ((wokeByBoot && wasManualOff) || wokeByReset) {
     showSplashScreen();
   }
+
   while (digitalRead(BTN_NOTE) == LOW) delay(20);
   lastActivity = millis();
   idleHeartTimer = millis();
@@ -477,6 +547,7 @@ void loop() {
     showHearts = false;
     showKissHearts = false;
   }
+
   if (digitalRead(BTN_NOTE) == LOW) {
     unsigned long pressStart = millis();
     bool longPressed = false;
@@ -523,9 +594,15 @@ void loop() {
     bool feedPressed = (digitalRead(BTN_FEED) == LOW);
     bool lovePressed = (digitalRead(BTN_LOVE) == LOW);
     if (feedPressed || lovePressed) {
-      delay(45);
-      feedPressed = (digitalRead(BTN_FEED) == LOW);
-      lovePressed = (digitalRead(BTN_LOVE) == LOW);
+      // Увеличенное окно (180 мс) для удобного нажатия обеих кнопок сразу
+      unsigned long comboStart = millis();
+      while (millis() - comboStart < COMBO_WINDOW_MS) {
+        if (digitalRead(BTN_FEED) == LOW) feedPressed = true;
+        if (digitalRead(BTN_LOVE) == LOW) lovePressed = true;
+        if (feedPressed && lovePressed) break;
+        delay(10);
+      }
+
       lastActivity = millis();
       if (feedPressed && lovePressed) {
         hunger = 100;
@@ -557,6 +634,7 @@ void loop() {
       delay(80);
     }
   }
+
   if (!isAway && now - lastDecay >= 180000) {
     lastDecay = now;
     hunger = max(0, hunger - 2);
@@ -568,6 +646,7 @@ void loop() {
     }
     saveState();
   }
+
   if (now - animTimer >= 450) {
     animTimer = now;
     frame = (frame + 1) % 4;
