@@ -24,11 +24,11 @@
 // Таймеры режимов (в миллисекундах)
 #define LONG_PRESS_MS   1500
 #define NOTE_SHOW_MS    4000
-#define NIGHT_CAT_MS    15000  // Анимация лёгкой дрёмы через 20 секунд бодрствования
-#define AUTO_SLEEP_MS   20000  // Автосон через 25 секунд
+#define NIGHT_CAT_MS    20000  // Анимация лёгкой дрёмы через 20 секунд бодрствования
+#define AUTO_SLEEP_MS   25000  // Автосон через 25 секунд
 #define IDLE_HEART_MS   5000   // Взлетающее сердечко каждые 5 секунд
 #define COMBO_WINDOW_MS 180    // Окно времени (мс) для одновременного нажатия двух кнопок
-#define SPLASH_SHOW_MS  3200   // Оптимальное время (3.2 сек), чтобы спокойно прочесть приветствие
+#define SPLASH_SHOW_MS  3200   // Время показа приветствия (3.2 сек)
 
 // Фоновый тик раз в 15 минут (900 сек), списание 2% каждые 4 часа суммарного сна (14400 сек)
 #define WAKE_TICK_SEC      900ULL
@@ -120,6 +120,7 @@ const unsigned char PROGMEM big_heart_bmp[] = {
   0x3f, 0xfc, 0x1f, 0xf8, 0x0f, 0xf0, 0x07, 0xe0,
   0x03, 0xc0, 0x01, 0x80, 0x00, 0x00, 0x00, 0x00
 };
+
 const uint8_t PROGMEM rusFont5x7[][5] = {
   {0x7E,0x11,0x11,0x11,0x7E}, // А (0)
   {0x7F,0x49,0x49,0x49,0x33}, // Б (1)
@@ -188,6 +189,11 @@ const uint8_t PROGMEM rusFont5x7[][5] = {
   {0x7F,0x49,0x49,0x49,0x41}, // Ё (64)
   {0x38,0x55,0x54,0x55,0x18}  // ё (65)
 };
+bool isButtonPressed(uint8_t pin) {
+  if (digitalRead(pin) != LOW) return false;
+  delay(20);
+  return (digitalRead(pin) == LOW);
+}
 
 void disableAmp() {
   pinMode(SPK_PIN, INPUT);
@@ -197,11 +203,15 @@ void disableAmp() {
   digitalWrite(AMP_CTRL_PIN2, LOW);
 }
 
-void playBeep(int freq, int durationMs) {
+void enableAmp() {
   pinMode(AMP_CTRL_PIN1, OUTPUT);
   digitalWrite(AMP_CTRL_PIN1, HIGH);
   pinMode(AMP_CTRL_PIN2, OUTPUT);
   digitalWrite(AMP_CTRL_PIN2, HIGH);
+  delay(15); // Стабилизация усилителя перед подачей тона
+}
+
+void playToneRaw(int freq, int durationMs) {
   if (freq > 0) {
     ledcAttach(SPK_PIN, freq, 10);
     ledcWrite(SPK_PIN, 3);
@@ -211,18 +221,73 @@ void playBeep(int freq, int durationMs) {
   } else {
     delay(durationMs);
   }
-  disableAmp();
   delay(10);
 }
 
-void soundStart()     { playBeep(523, 80); playBeep(659, 80); playBeep(784, 140); }
-void soundPowerOff()  { playBeep(784, 90); playBeep(659, 90); playBeep(523, 150); }
-void soundFeed()      { playBeep(587, 80); playBeep(880, 130); }
-void soundLove()      { playBeep(523, 75); playBeep(659, 75); playBeep(784, 75); playBeep(1046, 150); }
-void soundKiss()      { playBeep(659, 65); playBeep(880, 65); playBeep(1175, 85); playBeep(1046, 85); playBeep(1318, 200); }
-void soundNoteOpen()  { playBeep(659, 75); playBeep(784, 75); playBeep(988, 140); }
-void soundNoteClose() { playBeep(784, 65); playBeep(523, 95); }
-void soundSad()       { playBeep(440, 150); playBeep(392, 150); playBeep(349, 250); }
+void soundStart() {
+  enableAmp();
+  playToneRaw(523, 80);
+  playToneRaw(659, 80);
+  playToneRaw(784, 140);
+  disableAmp();
+}
+
+void soundPowerOff() {
+  enableAmp();
+  playToneRaw(784, 90);
+  playToneRaw(659, 90);
+  playToneRaw(523, 150);
+  disableAmp();
+}
+
+void soundFeed() {
+  enableAmp();
+  playToneRaw(587, 80);
+  playToneRaw(880, 130);
+  disableAmp();
+}
+
+void soundLove() {
+  enableAmp();
+  playToneRaw(523, 75);
+  playToneRaw(659, 75);
+  playToneRaw(784, 75);
+  playToneRaw(1046, 150);
+  disableAmp();
+}
+
+void soundKiss() {
+  enableAmp();
+  playToneRaw(659, 65);
+  playToneRaw(880, 65);
+  playToneRaw(1175, 85);
+  playToneRaw(1046, 85);
+  playToneRaw(1318, 200);
+  disableAmp();
+}
+
+void soundNoteOpen() {
+  enableAmp();
+  playToneRaw(659, 75);
+  playToneRaw(784, 75);
+  playToneRaw(988, 140);
+  disableAmp();
+}
+
+void soundNoteClose() {
+  enableAmp();
+  playToneRaw(784, 65);
+  playToneRaw(523, 95);
+  disableAmp();
+}
+
+void soundSad() {
+  enableAmp();
+  playToneRaw(440, 150);
+  playToneRaw(392, 150);
+  playToneRaw(349, 250);
+  disableAmp();
+}
 
 int utf8Length(const char* str) {
   int count = 0;
@@ -305,7 +370,10 @@ void saveState() {
 }
 
 void startDeepSleepPins(bool enableTimer) {
-  while (digitalRead(BTN_NOTE) == LOW) delay(20);
+  unsigned long waitStart = millis();
+  while (digitalRead(BTN_NOTE) == LOW && (millis() - waitStart < 3000)) {
+    delay(20);
+  }
   delay(80);
   rtc_gpio_pullup_en(GPIO_NUM_0);
   rtc_gpio_pulldown_dis(GPIO_NUM_0);
@@ -321,6 +389,7 @@ void goSleepHardware(bool enableTimer) {
   display.clearDisplay();
   display.display();
   display.ssd1306_command(SSD1306_DISPLAYOFF);
+  delay(30);
   startDeepSleepPins(enableTimer);
 }
 
@@ -330,7 +399,6 @@ void enterDeepSleep(bool autoSleep) {
   prefs.end();
 
   if (autoSleep) {
-    // 1. Анимация сворачивания котёнка в клубок (3 шага)
     const unsigned char* curlFrames[] = { cat_idle2, cat_curl1, cat_curl2 };
     for (int i = 0; i < 3; i++) {
       display.clearDisplay();
@@ -340,7 +408,6 @@ void enterDeepSleep(bool autoSleep) {
       delay(320);
     }
 
-    // 2. Котёнок полностью свернулся, играет тихая колыбельная и плавают буковки zZz
     soundPowerOff();
     for (int step = 0; step < 6; step++) {
       display.clearDisplay();
@@ -360,7 +427,6 @@ void enterDeepSleep(bool autoSleep) {
       delay(300);
     }
   } else {
-    // Экран ручного выключения через BOOT (с переносом строки)
     display.clearDisplay();
     display.drawBitmap(60, 10, heart_bmp, 8, 8, SSD1306_WHITE);
     printRusCentered(28, "Я тебя очень");
@@ -373,7 +439,6 @@ void enterDeepSleep(bool autoSleep) {
   goSleepHardware(autoSleep);
 }
 
-// Единый экран включения с уменьшенным сердечком и надписью (3.2 сек)
 void showSplashScreen() {
   display.clearDisplay();
   drawScaledHeart(2, 3);
@@ -462,14 +527,16 @@ void drawScreen() {
     display.drawBitmap(86, 15 - offset, heart_bmp, 8, 8, SSD1306_WHITE);
     display.drawBitmap(100, 26 + offset, heart_bmp, 8, 8, SSD1306_WHITE);
   }
+
   if (actionText.length() > 0) {
-    printRusCentered(55, actionText.c_str());
+    printRusCentered(50, actionText.c_str());
   }
+
   display.display();
 }
 
 void setup() {
-  rtc_gpio_deinit(GPIO_NUM_0); // Снимаем RTC-удержание с кнопки BOOT после пробуждения
+  rtc_gpio_deinit(GPIO_NUM_0);
   disableAmp();
   pinMode(BTN_FEED, INPUT_PULLUP);
   pinMode(BTN_LOVE, INPUT_PULLUP);
@@ -482,7 +549,7 @@ void setup() {
   love = prefs.getInt("love", 85);
   isAway = prefs.getBool("away", false);
 
-  // Тихое фоновое пробуждение по таймеру каждый 1 час (без включения экрана)
+  // Тихое фоновое пробуждение по таймеру каждые 15 минут (без включения экрана)
   if (wakeupCause == ESP_SLEEP_WAKEUP_TIMER) {
     if (!isAway) {
       uint32_t sleepAccum = prefs.getULong("sleepAccum", 0) + (uint32_t)WAKE_TICK_SEC;
@@ -502,10 +569,16 @@ void setup() {
     startDeepSleepPins(true);
   }
 
+  // Пауза для стабилизации напряжения батареи перед стартом OLED-дисплея
+  delay(150);
+
   Wire.begin(OLED_SDA, OLED_SCL);
   Wire.setClock(100000);
   if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
-    display.begin(SSD1306_SWITCHCAPVCC, 0x3D);
+    delay(50);
+    if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3D)) {
+      display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+    }
   }
   display.ssd1306_command(SSD1306_DISPLAYON);
   display.clearDisplay();
@@ -518,15 +591,17 @@ void setup() {
   prefs.putBool("manualOff", false);
   randomSeed((uint32_t)esp_random());
 
-  // Экран с сердечком и текстом при включении после ручного выключения через BOOT или RST
   if ((wokeByBoot && wasManualOff) || wokeByReset) {
     showSplashScreen();
   }
 
-  while (digitalRead(BTN_NOTE) == LOW) delay(20);
+  unsigned long waitBtn = millis();
+  while (digitalRead(BTN_NOTE) == LOW && (millis() - waitBtn < 2000)) {
+    delay(20);
+  }
   lastActivity = millis();
   idleHeartTimer = millis();
-  lastDecay = millis(); // Инициализация таймера списания при старте
+  lastDecay = millis();
   drawScreen();
 }
 
@@ -566,7 +641,9 @@ void loop() {
       enterDeepSleep(false);
     } else if (millis() - pressStart > 40) {
       if (showNote) {
-        closeNoteAndRefresh();
+        if (millis() - noteTimer > 450) {
+          closeNoteAndRefresh();
+        }
       } else if (isAway) {
         isAway = false;
         hunger = 70;
@@ -585,17 +662,18 @@ void loop() {
         drawScreen();
         soundNoteOpen();
       }
-      delay(120);
+      delay(150);
     }
   } else if (showNote) {
-    if (digitalRead(BTN_FEED) == LOW || digitalRead(BTN_LOVE) == LOW) {
+    // Игнорируем случайные помехи первые 450 мс после открытия записки
+    if ((now - noteTimer > 450) && (isButtonPressed(BTN_FEED) || isButtonPressed(BTN_LOVE))) {
       closeNoteAndRefresh();
       while (digitalRead(BTN_FEED) == LOW || digitalRead(BTN_LOVE) == LOW) delay(20);
       delay(80);
     }
   } else if (!isAway) {
-    bool feedPressed = (digitalRead(BTN_FEED) == LOW);
-    bool lovePressed = (digitalRead(BTN_LOVE) == LOW);
+    bool feedPressed = isButtonPressed(BTN_FEED);
+    bool lovePressed = isButtonPressed(BTN_LOVE);
     if (feedPressed || lovePressed) {
       unsigned long comboStart = millis();
       while (millis() - comboStart < COMBO_WINDOW_MS) {
@@ -637,7 +715,6 @@ void loop() {
     }
   }
 
-  // Единый 4-часовой период списания, синхронный с режимом сна
   if (!isAway && now - lastDecay >= (DECAY_PERIOD_SEC * 1000UL)) {
     lastDecay = now;
     hunger = max(0, hunger - DECAY_AMOUNT);
